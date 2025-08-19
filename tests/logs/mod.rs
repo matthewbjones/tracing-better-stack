@@ -1,7 +1,7 @@
 // Common test utilities that work with both JSON and MessagePack formats
 
 use std::sync::Arc;
-use wiremock::{Match, MockServer, Request};
+use wiremock::{Match, Request};
 
 /// HTTP status code that Better Stack returns on successful log ingestion
 /// According to Better Stack documentation, the API returns 202 (Accepted)
@@ -23,7 +23,5 @@ impl Match for BodyCaptureMatcher {
     }
 }
 
-/// Helper to extract host from mock server URI
-pub fn mock_host(mock_server: &MockServer) -> String {
-    mock_server.uri().replace("http://", "")
-}
+mod base_tests;
+mod format_tests;

@@ -5,41 +5,61 @@ lint: fmt clippy
 fmt:
     cargo fmt --all
 
-# Run clippy for both features
+# Run clippy for all feature combinations
 clippy:
-    @echo "Running clippy with MessagePack feature..."
-    cargo clippy --all-targets --features message_pack -- -D warnings
-    @echo "Running clippy with JSON feature..."
-    cargo clippy --all-targets --no-default-features --features json -- -D warnings
+    @echo "Running clippy with Logs (MessagePack) feature..."
+    cargo clippy --all-targets --features logs-messagepack -- -D warnings
+    @echo "Running clippy with Logs (JSON) feature..."
+    cargo clippy --all-targets --features logs-json -- -D warnings
+    @echo "Running clippy with Traces feature..."
+    cargo clippy --all-targets --features traces -- -D warnings
+    @echo "Running clippy with Logs (MessagePack) + Traces features..."
+    cargo clippy --all-targets --features logs-messagepack,traces -- -D warnings
 
-# Run tests for both JSON and MessagePack features
-test:
-    @echo "Testing with MessagePack feature (default)..."
-    cargo test --features message_pack
-    @echo "Testing with JSON feature..."
-    cargo test --no-default-features --features json
+# Run tests for all feature combinations
+test: test-logs-messagepack test-logs-json test-traces test-logs-traces
 
-# Run tests for MessagePack only
-test-msgpack:
-    cargo test --features message_pack
+# Run tests for Logs (MessagePack) only
+test-logs-messagepack:
+    @echo "Testing with Logs (MessagePack) feature..."
+    cargo test --features logs-messagepack
 
-# Run tests for JSON only  
-test-json:
-    cargo test --no-default-features --features json
+# Run tests for Logs (JSON) only
+test-logs-json:
+    @echo "Testing with Logs (JSON) feature..."
+    cargo test --features logs-json
 
-# Build the project with both features
+# Run tests for Traces only
+test-traces:
+    @echo "Testing with Traces feature..."
+    cargo test --features traces
+
+# Run tests for Logs + Traces
+test-logs-traces:
+    @echo "Testing with Logs (MessagePack) + Traces features..."
+    cargo test --features logs-messagepack,traces
+
+# Build the project with all feature combinations
 build:
-    @echo "Building with MessagePack feature (default)..."
-    cargo build --features message_pack
-    @echo "Building with JSON feature..."
-    cargo build --no-default-features --features json
+    @echo "Building with Logs (MessagePack) feature..."
+    cargo build --features logs-messagepack
+    @echo "Building with Logs (JSON) feature..."
+    cargo build --features logs-json
+    @echo "Building with Traces feature..."
+    cargo build --features traces
+    @echo "Building with Logs (MessagePack) + Traces features..."
+    cargo build --features logs-messagepack,traces
 
-# Build in release mode with both features
+# Build in release mode with all feature combinations
 build-release:
-    @echo "Building release with MessagePack feature..."
-    cargo build --release --features message_pack
-    @echo "Building release with JSON feature..."
-    cargo build --release --no-default-features --features json
+    @echo "Building release with Logs (MessagePack) feature..."
+    cargo build --release --features logs-messagepack
+    @echo "Building release with Logs (JSON) feature..."
+    cargo build --release --features logs-json
+    @echo "Building release with Traces feature..."
+    cargo build --release --features traces
+    @echo "Building release with Logs (MessagePack) + Traces features..."
+    cargo build --release --features logs-messagepack,traces
 
 # Run all checks (format, lint, test, build)
 check: fmt lint test build
@@ -59,12 +79,14 @@ ci: fmt-check lint test build-release
 fmt-check:
     cargo fmt --all -- --check
 
-# Run tests with coverage for both features (requires cargo-tarpaulin)
+# Run tests with coverage for all features (requires cargo-tarpaulin)
 coverage:
-    @echo "Running coverage for MessagePack feature..."
-    cargo tarpaulin --features message_pack --out Html --output-dir coverage-msgpack
-    @echo "Running coverage for JSON feature..."
-    cargo tarpaulin --no-default-features --features json --out Html --output-dir coverage-json
+    @echo "Running coverage for Logs (MessagePack) feature..."
+    cargo tarpaulin --features logs-messagepack --out Html --output-dir coverage-logs-messagepack
+    @echo "Running coverage for Logs (JSON) feature..."
+    cargo tarpaulin --features logs-json --out Html --output-dir coverage-logs-json
+    @echo "Running coverage for Traces feature..."
+    cargo tarpaulin --features traces --out Html --output-dir coverage-traces
 
 # Publish to crates.io (dry run)
 publish-dry:

@@ -1,17 +1,15 @@
 // Format-specific integration tests that verify serialization output
 
-mod common;
-
-use common::{BETTER_STACK_ACCEPTED_STATUS, BodyCaptureMatcher, mock_host};
+use super::{BETTER_STACK_ACCEPTED_STATUS, BodyCaptureMatcher};
 use std::sync::Arc;
 use std::time::Duration;
 use tracing::{error, info, warn};
-use tracing_better_stack::{BetterStackConfig, BetterStackLayer};
+use tracing_better_stack::BetterStackLayer;
 use tracing_subscriber::prelude::*;
 use wiremock::matchers::{bearer_token, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-#[cfg(feature = "json")]
+#[cfg(feature = "logs-json")]
 #[tokio::test]
 async fn test_json_serialization_format() {
     let mock_server = MockServer::start().await;
@@ -31,12 +29,12 @@ async fn test_json_serialization_format() {
         .mount(&mock_server)
         .await;
 
-    let layer = BetterStackLayer::new(
-        BetterStackConfig::builder(mock_host(&mock_server), "test-token")
-            .batch_size(3)
-            .batch_timeout(Duration::from_millis(100))
-            .build(),
-    );
+    let (layer, guard) = BetterStackLayer::builder()
+        .enable_logs("test.host", "test-token")
+        .with_logs_endpoint(mock_server.uri())
+        .batch_size(3)
+        .batch_timeout(Duration::from_millis(100))
+        .build();
 
     let subscriber = tracing_subscriber::registry().with(layer);
 
@@ -46,8 +44,8 @@ async fn test_json_serialization_format() {
         error!("Error message");
     });
 
-    // Wait for batch to be sent
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    // Shutdown to flush
+    guard.shutdown().await;
 
     mock_server.verify().await;
 
@@ -69,7 +67,7 @@ async fn test_json_serialization_format() {
     assert!(array[0].get("message").is_some());
 }
 
-#[cfg(feature = "message_pack")]
+#[cfg(feature = "logs-messagepack")]
 #[tokio::test]
 async fn test_msgpack_serialization_format() {
     let mock_server = MockServer::start().await;
@@ -89,12 +87,12 @@ async fn test_msgpack_serialization_format() {
         .mount(&mock_server)
         .await;
 
-    let layer = BetterStackLayer::new(
-        BetterStackConfig::builder(mock_host(&mock_server), "test-token")
-            .batch_size(3)
-            .batch_timeout(Duration::from_millis(100))
-            .build(),
-    );
+    let (layer, guard) = BetterStackLayer::builder()
+        .enable_logs("test.host", "test-token")
+        .with_logs_endpoint(mock_server.uri())
+        .batch_size(3)
+        .batch_timeout(Duration::from_millis(100))
+        .build();
 
     let subscriber = tracing_subscriber::registry().with(layer);
 
@@ -104,8 +102,8 @@ async fn test_msgpack_serialization_format() {
         error!("Error message");
     });
 
-    // Wait for batch to be sent
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    // Shutdown to flush
+    guard.shutdown().await;
 
     mock_server.verify().await;
 
@@ -128,7 +126,7 @@ async fn test_msgpack_serialization_format() {
     assert!(array[0].get("message").is_some());
 }
 
-#[cfg(feature = "json")]
+#[cfg(feature = "logs-json")]
 #[tokio::test]
 async fn test_json_structured_fields() {
     let mock_server = MockServer::start().await;
@@ -147,12 +145,12 @@ async fn test_json_structured_fields() {
         .mount(&mock_server)
         .await;
 
-    let layer = BetterStackLayer::new(
-        BetterStackConfig::builder(mock_host(&mock_server), "test-token")
-            .batch_size(2)
-            .batch_timeout(Duration::from_millis(100))
-            .build(),
-    );
+    let (layer, guard) = BetterStackLayer::builder()
+        .enable_logs("test.host", "test-token")
+        .with_logs_endpoint(mock_server.uri())
+        .batch_size(2)
+        .batch_timeout(Duration::from_millis(100))
+        .build();
 
     let subscriber = tracing_subscriber::registry().with(layer);
 
@@ -165,7 +163,8 @@ async fn test_json_structured_fields() {
         );
     });
 
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    // Shutdown to flush
+    guard.shutdown().await;
     mock_server.verify().await;
 
     let bodies = captured_bodies.lock().await;
@@ -180,7 +179,7 @@ async fn test_json_structured_fields() {
     assert_eq!(array[1]["fields"]["retry_count"], 3);
 }
 
-#[cfg(feature = "message_pack")]
+#[cfg(feature = "logs-messagepack")]
 #[tokio::test]
 async fn test_msgpack_structured_fields() {
     let mock_server = MockServer::start().await;
@@ -199,12 +198,12 @@ async fn test_msgpack_structured_fields() {
         .mount(&mock_server)
         .await;
 
-    let layer = BetterStackLayer::new(
-        BetterStackConfig::builder(mock_host(&mock_server), "test-token")
-            .batch_size(2)
-            .batch_timeout(Duration::from_millis(100))
-            .build(),
-    );
+    let (layer, guard) = BetterStackLayer::builder()
+        .enable_logs("test.host", "test-token")
+        .with_logs_endpoint(mock_server.uri())
+        .batch_size(2)
+        .batch_timeout(Duration::from_millis(100))
+        .build();
 
     let subscriber = tracing_subscriber::registry().with(layer);
 
@@ -217,7 +216,8 @@ async fn test_msgpack_structured_fields() {
         );
     });
 
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    // Shutdown to flush
+    guard.shutdown().await;
     mock_server.verify().await;
 
     let bodies = captured_bodies.lock().await;

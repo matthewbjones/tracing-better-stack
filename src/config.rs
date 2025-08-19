@@ -1,347 +1,505 @@
 use std::time::Duration;
 
-/// Configuration for the Better Stack tracing layer.
+/// Gets the default service name from the current crate name.
+/// Falls back to "unknown-service" if the crate name cannot be determined.
+#[cfg(traces_enabled)]
+fn default_service_name() -> String {
+    std::env::var("CARGO_PKG_NAME").unwrap_or_else(|_| "unknown-service".to_string())
+}
+
+/// Configuration for the Better Stack integration.
 ///
-/// This struct contains all the configuration options for sending logs to Better Stack.
-/// Use [`BetterStackConfig::builder`] to create a new configuration.
-///
-/// # Example
-///
-/// ```rust
-/// use std::time::Duration;
-/// use tracing_better_stack::BetterStackConfig;
-///
-/// let config = BetterStackConfig::builder(
-///     "s1234567.us-east-9.betterstackdata.com",
-///     "source_token_here"
-/// )
-/// .batch_size(200)
-/// .batch_timeout(Duration::from_secs(10))
-/// .include_location(false)
-/// .build();
-/// ```
+/// This struct is created internally by the builder.
 #[derive(Debug, Clone)]
-pub struct BetterStackConfig {
-    /// The ingesting host provided by Better Stack for your source.
-    ///
-    /// This is the hostname where logs will be sent, without the protocol.
-    /// Better Stack provides unique hosts for each source, typically in the format:
-    /// `s1234567.us-east-9.betterstackdata.com`
-    ///
-    /// You can find this in your Better Stack dashboard when viewing your source.
-    pub ingesting_host: String,
+pub(crate) struct BetterStackConfig {
+    /// Log ingestion configuration
+    #[cfg(logs_enabled)]
+    pub logs: Option<LogsConfig>,
+    #[cfg(not(logs_enabled))]
+    #[allow(dead_code)]
+    logs: Option<LogsConfig>,
+
+    /// Trace export configuration
+    #[cfg(traces_enabled)]
+    pub traces: Option<TracesConfig>,
+    #[cfg(not(traces_enabled))]
+    #[allow(dead_code)]
+    traces: Option<TracesConfig>,
+
+    /// Whether to include file and line location in events.
+    /// Default: true
+    #[cfg(logs_enabled)]
+    pub include_location: bool,
+    #[cfg(not(logs_enabled))]
+    #[allow(dead_code)]
+    include_location: bool,
+
+    /// Whether to include span context in events.
+    /// Default: true
+    #[cfg(logs_enabled)]
+    pub include_spans: bool,
+    #[cfg(not(logs_enabled))]
+    #[allow(dead_code)]
+    include_spans: bool,
+}
+
+/// Configuration specific to log ingestion.
+#[derive(Debug, Clone)]
+pub struct LogsConfig {
+    /// The complete ingestion URL for Better Stack.
+    #[cfg(logs_enabled)]
+    pub(crate) ingestion_url: String,
+    #[cfg(not(logs_enabled))]
+    #[allow(dead_code)]
+    ingestion_url: String,
 
     /// The source token for authentication with Better Stack.
-    ///
-    /// This token authenticates your application with Better Stack.
-    /// It should be kept secret and not committed to version control.
-    /// You can find this in your Better Stack dashboard when viewing your source.
-    pub source_token: String,
+    #[cfg(logs_enabled)]
+    pub(crate) source_token: String,
+    #[cfg(not(logs_enabled))]
+    #[allow(dead_code)]
+    source_token: String,
 
     /// Maximum number of events to batch before sending.
-    ///
-    /// Once this limit is reached, the batch will be sent immediately,
-    /// even if the batch timeout hasn't expired.
-    ///
     /// Default: 100
-    pub batch_size: usize,
+    #[cfg(logs_enabled)]
+    pub(crate) batch_size: usize,
+    #[cfg(not(logs_enabled))]
+    #[allow(dead_code)]
+    batch_size: usize,
 
     /// Maximum time to wait before sending a batch.
-    ///
-    /// If this duration elapses and there are any events in the batch,
-    /// they will be sent even if the batch size hasn't been reached.
-    ///
     /// Default: 5 seconds
-    pub batch_timeout: Duration,
+    #[cfg(logs_enabled)]
+    pub(crate) batch_timeout: Duration,
+    #[cfg(not(logs_enabled))]
+    #[allow(dead_code)]
+    batch_timeout: Duration,
 
     /// Maximum number of retry attempts for failed requests.
-    ///
-    /// When a request to Better Stack fails, the layer will retry
-    /// with exponential backoff up to this many times.
-    ///
     /// Default: 3
-    pub max_retries: usize,
+    #[cfg(logs_enabled)]
+    pub(crate) max_retries: usize,
+    #[cfg(not(logs_enabled))]
+    #[allow(dead_code)]
+    max_retries: usize,
 
     /// Initial delay before the first retry attempt.
-    ///
-    /// This delay will be doubled for each subsequent retry,
-    /// up to `max_retry_delay`.
-    ///
     /// Default: 100ms
-    pub initial_retry_delay: Duration,
+    #[cfg(logs_enabled)]
+    pub(crate) initial_retry_delay: Duration,
+    #[cfg(not(logs_enabled))]
+    #[allow(dead_code)]
+    initial_retry_delay: Duration,
 
     /// Maximum delay between retry attempts.
-    ///
-    /// The retry delay won't exceed this value, even with
-    /// exponential backoff.
-    ///
     /// Default: 10 seconds
-    pub max_retry_delay: Duration,
-
-    /// Whether to include file and line location in log events.
-    ///
-    /// When enabled, adds a `location` field to each log event
-    /// containing the source file path and line number.
-    ///
-    /// Default: true
-    pub include_location: bool,
-
-    /// Whether to include span context in log events.
-    ///
-    /// When enabled, adds a `spans` field to each log event
-    /// containing information about the active spans and their fields.
-    ///
-    /// Default: true
-    pub include_spans: bool,
+    #[cfg(logs_enabled)]
+    pub(crate) max_retry_delay: Duration,
+    #[cfg(not(logs_enabled))]
+    #[allow(dead_code)]
+    max_retry_delay: Duration,
 }
 
-impl BetterStackConfig {
-    /// Creates a new configuration builder with the required ingesting host and source token.
-    ///
-    /// This is the recommended way to create a `BetterStackConfig`. The builder
-    /// provides a fluent API for setting optional configuration values.
+/// Configuration specific to trace export.
+#[derive(Debug, Clone)]
+pub struct TracesConfig {
+    /// The complete OTLP collector endpoint URL.
+    #[cfg(traces_enabled)]
+    pub(crate) collector_endpoint: String,
+    #[cfg(not(traces_enabled))]
+    #[allow(dead_code)]
+    collector_endpoint: String,
+
+    /// The Better Stack OTLP collector secret for authentication.
+    #[cfg(traces_enabled)]
+    pub(crate) collector_secret: String,
+    #[cfg(not(traces_enabled))]
+    #[allow(dead_code)]
+    collector_secret: String,
+
+    /// The service name to use in OpenTelemetry traces.
+    /// Defaults to the current crate name if not specified.
+    #[cfg(traces_enabled)]
+    pub(crate) service_name: String,
+    #[cfg(not(traces_enabled))]
+    #[allow(dead_code)]
+    service_name: String,
+}
+
+// Typestate markers
+pub struct NoFeatures;
+pub struct WithLogs;
+pub struct WithTraces;
+pub struct WithBoth;
+
+/// Builder for creating a `BetterStackConfig`.
+///
+/// Uses typestate pattern to provide different methods based on enabled features.
+pub struct BetterStackConfigBuilder<State> {
+    logs: Option<LogsConfig>,
+    traces: Option<TracesConfig>,
+    include_location: bool,
+    include_spans: bool,
+    _state: std::marker::PhantomData<State>,
+}
+
+impl BetterStackConfigBuilder<NoFeatures> {
+    /// Creates a new configuration builder.
+    pub(crate) fn new() -> Self {
+        Self {
+            logs: None,
+            traces: None,
+            include_location: true,
+            include_spans: true,
+            _state: std::marker::PhantomData,
+        }
+    }
+
+    /// Enable log ingestion with Better Stack.
     ///
     /// # Arguments
     ///
     /// * `ingesting_host` - The Better Stack ingesting host for your source
     /// * `source_token` - Your Better Stack source token for authentication
-    ///
-    /// # Example
-    ///
-    /// ```rust
-    /// use tracing_better_stack::BetterStackConfig;
-    ///
-    /// let config = BetterStackConfig::builder(
-    ///     "s1234567.us-east-9.betterstackdata.com",
-    ///     "your_source_token"
-    /// )
-    /// .batch_size(50)
-    /// .build();
-    /// ```
-    pub fn builder(
+    #[cfg(logs_enabled)]
+    pub fn enable_logs(
+        mut self,
         ingesting_host: impl Into<String>,
         source_token: impl Into<String>,
-    ) -> BetterStackConfigBuilder {
-        BetterStackConfigBuilder::new(ingesting_host, source_token)
-    }
+    ) -> BetterStackConfigBuilder<WithLogs> {
+        let host = ingesting_host.into();
+        debug_assert!(!host.starts_with("http"), "Use hostname only, not URL");
 
-    /// Returns the full ingestion URL for sending logs to Better Stack.
-    ///
-    /// This is an internal method used by the sender module.
-    /// It constructs the complete URL from the ingesting host,
-    /// automatically adding the appropriate protocol:
-    /// - `https://` for production Better Stack hosts
-    /// - `http://` for localhost or 127.0.0.1 (useful for testing)
-    pub(crate) fn ingestion_url(&self) -> String {
-        // For testing with localhost, use http instead of https
-        if self.ingesting_host.starts_with("localhost")
-            || self.ingesting_host.starts_with("127.0.0.1")
-        {
-            format!("http://{}", self.ingesting_host)
-        } else {
-            format!("https://{}", self.ingesting_host)
+        self.logs = Some(LogsConfig {
+            ingestion_url: format!("https://{}", host),
+            source_token: source_token.into(),
+            batch_size: 100,
+            batch_timeout: Duration::from_secs(5),
+            max_retries: 3,
+            initial_retry_delay: Duration::from_millis(100),
+            max_retry_delay: Duration::from_secs(10),
+        });
+
+        BetterStackConfigBuilder {
+            logs: self.logs,
+            traces: self.traces,
+            include_location: self.include_location,
+            include_spans: self.include_spans,
+            _state: std::marker::PhantomData,
         }
     }
-}
 
-/// Builder for creating a [`BetterStackConfig`] with a fluent API.
-///
-/// This builder is created via [`BetterStackConfig::builder`] and provides
-/// methods to customize the configuration before building the final config.
-///
-/// # Example
-///
-/// ```rust
-/// use std::time::Duration;
-/// use tracing_better_stack::BetterStackConfig;
-///
-/// let config = BetterStackConfig::builder(
-///     "s1234567.us-east-9.betterstackdata.com",
-///     "source_token"
-/// )
-/// .batch_size(200)
-/// .batch_timeout(Duration::from_secs(10))
-/// .max_retries(5)
-/// .include_location(false)
-/// .build();
-/// ```
-pub struct BetterStackConfigBuilder {
-    config: BetterStackConfig,
-}
-
-impl BetterStackConfigBuilder {
-    /// Creates a new builder with the required ingesting host and source token.
-    ///
-    /// This method is typically not called directly. Use [`BetterStackConfig::builder`] instead.
+    /// Enable trace export with Better Stack OTLP.
     ///
     /// # Arguments
     ///
-    /// * `ingesting_host` - The Better Stack ingesting host for your source
-    /// * `source_token` - Your Better Stack source token for authentication
-    pub fn new(ingesting_host: impl Into<String>, source_token: impl Into<String>) -> Self {
-        Self {
-            config: BetterStackConfig {
-                ingesting_host: ingesting_host.into(),
-                source_token: source_token.into(),
-                batch_size: 100,
-                batch_timeout: Duration::from_secs(5),
-                max_retries: 3,
-                initial_retry_delay: Duration::from_millis(100),
-                max_retry_delay: Duration::from_secs(10),
-                include_location: true,
-                include_spans: true,
-            },
+    /// * `collector_sink_host` - The Better Stack OTLP collector host
+    /// * `collector_secret` - Your Better Stack OTLP collector secret
+    #[cfg(traces_enabled)]
+    pub fn enable_traces(
+        mut self,
+        collector_sink_host: impl Into<String>,
+        collector_secret: impl Into<String>,
+    ) -> BetterStackConfigBuilder<WithTraces> {
+        let host = collector_sink_host.into();
+        debug_assert!(!host.starts_with("http"), "Use hostname only, not URL");
+
+        self.traces = Some(TracesConfig {
+            collector_endpoint: format!("https://{}/v1/traces", host),
+            collector_secret: collector_secret.into(),
+            service_name: default_service_name(),
+        });
+
+        BetterStackConfigBuilder {
+            logs: self.logs,
+            traces: self.traces,
+            include_location: self.include_location,
+            include_spans: self.include_spans,
+            _state: std::marker::PhantomData,
+        }
+    }
+}
+
+impl BetterStackConfigBuilder<WithLogs> {
+    /// Enable trace export with Better Stack OTLP.
+    #[cfg(traces_enabled)]
+    pub fn enable_traces(
+        mut self,
+        collector_sink_host: impl Into<String>,
+        collector_secret: impl Into<String>,
+    ) -> BetterStackConfigBuilder<WithBoth> {
+        let host = collector_sink_host.into();
+        debug_assert!(!host.starts_with("http"), "Use hostname only, not URL");
+
+        self.traces = Some(TracesConfig {
+            collector_endpoint: format!("https://{}/v1/traces", host),
+            collector_secret: collector_secret.into(),
+            service_name: default_service_name(),
+        });
+
+        BetterStackConfigBuilder {
+            logs: self.logs,
+            traces: self.traces,
+            include_location: self.include_location,
+            include_spans: self.include_spans,
+            _state: std::marker::PhantomData,
         }
     }
 
-    /// Sets the maximum number of events to batch before sending.
-    ///
-    /// Once this limit is reached, the batch will be sent immediately.
-    ///
-    /// Default: 100
-    ///
-    /// # Example
-    ///
-    /// ```rust
-    /// # use tracing_better_stack::BetterStackConfig;
-    /// let config = BetterStackConfig::builder("s1234567.us-east-9.betterstackdata.com", "your-source-token")
-    ///     .batch_size(200)
-    ///     .build();
-    /// ```
+    /// Set the maximum number of events to batch before sending.
     pub fn batch_size(mut self, size: usize) -> Self {
-        self.config.batch_size = size;
+        if let Some(ref mut logs) = self.logs {
+            logs.batch_size = size;
+        }
         self
     }
 
-    /// Sets the maximum time to wait before sending a batch.
-    ///
-    /// If this duration elapses and there are any events in the batch,
-    /// they will be sent even if the batch size hasn't been reached.
-    ///
-    /// Default: 5 seconds
-    ///
-    /// # Example
-    ///
-    /// ```rust
-    /// # use std::time::Duration;
-    /// # use tracing_better_stack::BetterStackConfig;
-    /// let config = BetterStackConfig::builder("s1234567.us-east-9.betterstackdata.com", "your-source-token")
-    ///     .batch_timeout(Duration::from_secs(10))
-    ///     .build();
-    /// ```
+    /// Set the maximum time to wait before sending a batch.
     pub fn batch_timeout(mut self, timeout: Duration) -> Self {
-        self.config.batch_timeout = timeout;
+        if let Some(ref mut logs) = self.logs {
+            logs.batch_timeout = timeout;
+        }
         self
     }
 
-    /// Sets the maximum number of retry attempts for failed requests.
-    ///
-    /// When a request fails, the layer will retry with exponential backoff.
-    ///
-    /// Default: 3
-    ///
-    /// # Example
-    ///
-    /// ```rust
-    /// # use tracing_better_stack::BetterStackConfig;
-    /// let config = BetterStackConfig::builder("s1234567.us-east-9.betterstackdata.com", "your-source-token")
-    ///     .max_retries(5)
-    ///     .build();
-    /// ```
+    /// Set the maximum number of retry attempts for failed requests.
     pub fn max_retries(mut self, retries: usize) -> Self {
-        self.config.max_retries = retries;
+        if let Some(ref mut logs) = self.logs {
+            logs.max_retries = retries;
+        }
         self
     }
 
-    /// Sets the initial delay before the first retry attempt.
-    ///
-    /// This delay will be doubled for each subsequent retry.
-    ///
-    /// Default: 100ms
-    ///
-    /// # Example
-    ///
-    /// ```rust
-    /// # use std::time::Duration;
-    /// # use tracing_better_stack::BetterStackConfig;
-    /// let config = BetterStackConfig::builder("s1234567.us-east-9.betterstackdata.com", "your-source-token")
-    ///     .initial_retry_delay(Duration::from_millis(200))
-    ///     .build();
-    /// ```
+    /// Set the initial delay before the first retry attempt.
     pub fn initial_retry_delay(mut self, delay: Duration) -> Self {
-        self.config.initial_retry_delay = delay;
+        if let Some(ref mut logs) = self.logs {
+            logs.initial_retry_delay = delay;
+        }
         self
     }
 
-    /// Sets the maximum delay between retry attempts.
-    ///
-    /// The retry delay won't exceed this value, even with exponential backoff.
-    ///
-    /// Default: 10 seconds
-    ///
-    /// # Example
-    ///
-    /// ```rust
-    /// # use std::time::Duration;
-    /// # use tracing_better_stack::BetterStackConfig;
-    /// let config = BetterStackConfig::builder("s1234567.us-east-9.betterstackdata.com", "your-source-token")
-    ///     .max_retry_delay(Duration::from_secs(30))
-    ///     .build();
-    /// ```
+    /// Set the maximum delay between retry attempts.
     pub fn max_retry_delay(mut self, delay: Duration) -> Self {
-        self.config.max_retry_delay = delay;
+        if let Some(ref mut logs) = self.logs {
+            logs.max_retry_delay = delay;
+        }
+        self
+    }
+}
+
+impl BetterStackConfigBuilder<WithTraces> {
+    /// Set the service name for OpenTelemetry traces.
+    /// If not called, defaults to the current crate name.
+    #[cfg(traces_enabled)]
+    pub fn service_name(mut self, name: impl Into<String>) -> Self {
+        if let Some(ref mut traces) = self.traces {
+            traces.service_name = name.into();
+        }
         self
     }
 
-    /// Sets whether to include file and line location in log events.
-    ///
-    /// When enabled, adds a `location` field to each log event.
-    ///
-    /// Default: true
-    ///
-    /// # Example
-    ///
-    /// ```rust
-    /// # use tracing_better_stack::BetterStackConfig;
-    /// let config = BetterStackConfig::builder("s1234567.us-east-9.betterstackdata.com", "your-source-token")
-    ///     .include_location(false)
-    ///     .build();
-    /// ```
-    pub fn include_location(mut self, include: bool) -> Self {
-        self.config.include_location = include;
+    /// Enable log ingestion with Better Stack.
+    #[cfg(logs_enabled)]
+    pub fn enable_logs(
+        mut self,
+        ingesting_host: impl Into<String>,
+        source_token: impl Into<String>,
+    ) -> BetterStackConfigBuilder<WithBoth> {
+        let host = ingesting_host.into();
+        debug_assert!(!host.starts_with("http"), "Use hostname only, not URL");
+
+        self.logs = Some(LogsConfig {
+            ingestion_url: format!("https://{}", host),
+            source_token: source_token.into(),
+            batch_size: 100,
+            batch_timeout: Duration::from_secs(5),
+            max_retries: 3,
+            initial_retry_delay: Duration::from_millis(100),
+            max_retry_delay: Duration::from_secs(10),
+        });
+
+        BetterStackConfigBuilder {
+            logs: self.logs,
+            traces: self.traces,
+            include_location: self.include_location,
+            include_spans: self.include_spans,
+            _state: std::marker::PhantomData,
+        }
+    }
+}
+
+impl BetterStackConfigBuilder<WithBoth> {
+    /// Set the maximum number of events to batch before sending.
+    pub fn batch_size(mut self, size: usize) -> Self {
+        if let Some(ref mut logs) = self.logs {
+            logs.batch_size = size;
+        }
         self
     }
 
-    /// Sets whether to include span context in log events.
-    ///
-    /// When enabled, adds a `spans` field to each log event with active span information.
-    ///
-    /// Default: true
-    ///
-    /// # Example
-    ///
-    /// ```rust
-    /// # use tracing_better_stack::BetterStackConfig;
-    /// let config = BetterStackConfig::builder("s1234567.us-east-9.betterstackdata.com", "your-source-token")
-    ///     .include_spans(false)
-    ///     .build();
-    /// ```
-    pub fn include_spans(mut self, include: bool) -> Self {
-        self.config.include_spans = include;
+    /// Set the maximum time to wait before sending a batch.
+    pub fn batch_timeout(mut self, timeout: Duration) -> Self {
+        if let Some(ref mut logs) = self.logs {
+            logs.batch_timeout = timeout;
+        }
         self
     }
 
-    /// Builds the final [`BetterStackConfig`] with all the configured options.
-    ///
-    /// # Example
-    ///
-    /// ```rust
-    /// # use tracing_better_stack::BetterStackConfig;
-    /// let config = BetterStackConfig::builder("s1234567.us-east-9.betterstackdata.com", "your-source-token")
-    ///     .batch_size(200)
-    ///     .build(); // Returns the final BetterStackConfig
-    /// ```
-    pub fn build(self) -> BetterStackConfig {
-        self.config
+    /// Set the maximum number of retry attempts for failed requests.
+    pub fn max_retries(mut self, retries: usize) -> Self {
+        if let Some(ref mut logs) = self.logs {
+            logs.max_retries = retries;
+        }
+        self
+    }
+
+    /// Set the initial delay before the first retry attempt.
+    pub fn initial_retry_delay(mut self, delay: Duration) -> Self {
+        if let Some(ref mut logs) = self.logs {
+            logs.initial_retry_delay = delay;
+        }
+        self
+    }
+
+    /// Set the maximum delay between retry attempts.
+    pub fn max_retry_delay(mut self, delay: Duration) -> Self {
+        if let Some(ref mut logs) = self.logs {
+            logs.max_retry_delay = delay;
+        }
+        self
+    }
+}
+
+impl BetterStackConfigBuilder<WithBoth> {
+    /// Set the service name for OpenTelemetry traces.
+    /// If not called, defaults to the current crate name.
+    #[cfg(traces_enabled)]
+    pub fn service_name(mut self, name: impl Into<String>) -> Self {
+        if let Some(ref mut traces) = self.traces {
+            traces.service_name = name.into();
+        }
+        self
+    }
+}
+
+// Common methods available in all states (except NoFeatures)
+macro_rules! impl_common_builder_methods {
+    ($($state:ty),+) => {
+        $(
+            impl BetterStackConfigBuilder<$state> {
+                /// Set whether to include file and line location in events.
+                pub fn include_location(mut self, include: bool) -> Self {
+                    self.include_location = include;
+                    self
+                }
+
+                /// Set whether to include span context in events.
+                pub fn include_spans(mut self, include: bool) -> Self {
+                    self.include_spans = include;
+                    self
+                }
+
+                /// Build the final Better Stack layer with the default Registry subscriber.
+                ///
+                /// Returns a tuple of (layer, guard). The guard MUST have its
+                /// `shutdown()` method called before your program exits to ensure
+                /// all data is properly flushed to Better Stack.
+                ///
+                /// This method uses `tracing_subscriber::Registry` as the subscriber type,
+                /// which is the most common choice. If you need a different subscriber type,
+                /// use `build_with<S>()` instead.
+                ///
+                /// # Example
+                ///
+                /// ```rust,no_run
+                /// # #[cfg(logs_enabled)] {
+                /// # #[tokio::main]
+                /// # async fn main() {
+                /// use tracing_better_stack::BetterStackLayer;
+                ///
+                /// let (layer, guard) = BetterStackLayer::builder()
+                ///     .enable_logs("host", "token")
+                ///     .build();
+                ///
+                /// // ... use the layer ...
+                ///
+                /// // IMPORTANT: Call before exiting!
+                /// guard.shutdown().await;
+                /// # }
+                /// # }
+                /// ```
+                pub fn build(self) -> (crate::layer::BetterStackLayer<tracing_subscriber::Registry>, crate::layer::WorkerGuard) {
+                    self.build_with::<tracing_subscriber::Registry>()
+                }
+
+                /// Build the final Better Stack layer with a custom subscriber type.
+                ///
+                /// Returns a tuple of (layer, guard). The guard MUST have its
+                /// `shutdown()` method called before your program exits to ensure
+                /// all data is properly flushed to Better Stack.
+                ///
+                /// Use this method when you need a specific subscriber type other than
+                /// the default `Registry`. For most use cases, `build()` is preferred.
+                ///
+                /// # Example
+                ///
+                /// ```rust,no_run
+                /// # #[cfg(logs_enabled)] {
+                /// # #[tokio::main]
+                /// # async fn main() {
+                /// use tracing_better_stack::BetterStackLayer;
+                /// use tracing_subscriber::FmtSubscriber;
+                ///
+                /// // Using a custom subscriber type
+                /// let (layer, guard) = BetterStackLayer::builder()
+                ///     .enable_logs("host", "token")
+                ///     .build_with::<FmtSubscriber>();
+                ///
+                /// // ... use the layer ...
+                ///
+                /// guard.shutdown().await;
+                /// # }
+                /// # }
+                /// ```
+                pub fn build_with<S>(self) -> (crate::layer::BetterStackLayer<S>, crate::layer::WorkerGuard)
+                where
+                    S: tracing::Subscriber + for<'a> tracing_subscriber::registry::LookupSpan<'a>,
+                {
+                    let config = BetterStackConfig {
+                        logs: self.logs,
+                        traces: self.traces,
+                        include_location: self.include_location,
+                        include_spans: self.include_spans,
+                    };
+                    crate::layer::BetterStackLayer::new(config)
+                }
+            }
+        )+
+    };
+}
+
+impl_common_builder_methods!(WithLogs, WithTraces, WithBoth);
+
+// Test-only override methods for setting complete URLs
+impl<State> BetterStackConfigBuilder<State> {
+    /// Override the logs ingestion URL. This is intended for testing only.
+    #[doc(hidden)]
+    #[cfg(logs_enabled)]
+    pub fn with_logs_endpoint(mut self, url: impl Into<String>) -> Self {
+        if let Some(logs) = &mut self.logs {
+            logs.ingestion_url = url.into();
+        }
+        self
+    }
+
+    /// Override the traces collector endpoint. This is intended for testing only.
+    #[doc(hidden)]
+    #[cfg(traces_enabled)]
+    pub fn with_traces_endpoint(mut self, endpoint: impl Into<String>) -> Self {
+        if let Some(traces) = &mut self.traces {
+            traces.collector_endpoint = endpoint.into();
+        }
+        self
     }
 }

@@ -32,6 +32,14 @@ pub(crate) struct LogEvent {
     /// Span information if include_spans is enabled
     #[serde(skip_serializing_if = "Option::is_none")]
     pub span: Option<SpanInfo>,
+
+    /// OpenTelemetry trace ID for correlation with distributed traces
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trace_id: Option<String>,
+
+    /// OpenTelemetry span ID for correlation with distributed traces
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub span_id: Option<String>,
 }
 
 /// Represents the source location of a log event
@@ -101,6 +109,8 @@ impl LogEvent {
             location: None,
             fields: HashMap::new(),
             span: None,
+            trace_id: None,
+            span_id: None,
         }
     }
 
@@ -126,6 +136,18 @@ impl LogEvent {
     /// Sets span information for this log event
     pub fn with_span(mut self, name: String, fields: HashMap<String, LogValue>) -> Self {
         self.span = Some(SpanInfo { name, fields });
+        self
+    }
+
+    /// Sets the OpenTelemetry trace ID for correlation
+    pub fn with_trace_id(mut self, trace_id: impl Into<String>) -> Self {
+        self.trace_id = Some(trace_id.into());
+        self
+    }
+
+    /// Sets the OpenTelemetry span ID for correlation
+    pub fn with_span_id(mut self, span_id: impl Into<String>) -> Self {
+        self.span_id = Some(span_id.into());
         self
     }
 }

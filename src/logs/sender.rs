@@ -1,19 +1,8 @@
 use reqwest::Client;
-use std::time::Duration;
-use tokio::time::sleep;
 
-use crate::config::BetterStackConfig;
+use super::log_event::LogEvent;
+use crate::config::LogsConfig;
 use crate::error::Result;
-use crate::log_event::LogEvent;
-
-lazy_static::lazy_static! {
-    /// Global HTTP client for sending logs to Better Stack.
-    /// Configured with a 30-second timeout for all requests.
-    static ref HTTP_CLIENT: Client = Client::builder()
-        .timeout(Duration::from_secs(30))
-        .build()
-        .expect("Failed to create HTTP client");
-}
 
 /// Sends a batch of log events to Better Stack with automatic retry logic.
 ///
@@ -23,7 +12,7 @@ lazy_static::lazy_static! {
 /// # Arguments
 ///
 /// * `batch` - Vector of log events to send
-/// * `config` - Better Stack configuration including endpoint and retry settings
+/// * `logs_config` - Better Stack logs configuration including endpoint and retry settings
 ///
 /// # Returns
 ///
@@ -34,30 +23,34 @@ lazy_static::lazy_static! {
 ///
 /// Uses exponential backoff starting from `config.initial_retry_delay`,
 /// doubling after each failure up to `config.max_retry_delay`.
-pub(crate) async fn send_batch(batch: Vec<LogEvent>, config: &BetterStackConfig) -> Result<()> {
+pub(crate) async fn send_batch(
+    batch: Vec<LogEvent>,
+    logs_config: &LogsConfig,
+    http_client: &Client,
+) -> Result<()> {
     let mut retries = 0;
-    let mut delay = config.initial_retry_delay;
+    let mut delay = logs_config.initial_retry_delay;
 
     loop {
-        match send_request(&batch, config).await {
+        match send_request(&batch, logs_config, http_client).await {
             Ok(_) => return Ok(()),
             Err(e) => {
-                if retries >= config.max_retries {
+                if retries >= logs_config.max_retries {
                     return Err(e);
                 }
 
                 eprintln!(
                     "Failed to send logs to Better Stack (attempt {}/{}): {}. Retrying in {:?}",
                     retries + 1,
-                    config.max_retries,
+                    logs_config.max_retries,
                     e,
                     delay
                 );
 
-                sleep(delay).await;
+                tokio::time::sleep(delay).await;
 
                 // Exponential backoff with max delay
-                delay = std::cmp::min(delay * 2, config.max_retry_delay);
+                delay = std::cmp::min(delay * 2, logs_config.max_retry_delay);
                 retries += 1;
             }
         }
@@ -73,7 +66,7 @@ pub(crate) async fn send_batch(batch: Vec<LogEvent>, config: &BetterStackConfig)
 /// # Arguments
 ///
 /// * `batch` - Slice of log events to send
-/// * `config` - Better Stack configuration with endpoint and authentication
+/// * `logs_config` - Better Stack logs configuration with endpoint and authentication
 ///
 /// # Returns
 ///
@@ -86,25 +79,28 @@ pub(crate) async fn send_batch(batch: Vec<LogEvent>, config: &BetterStackConfig)
 /// - The HTTP request fails (network issues, timeout, etc.)
 /// - Better Stack returns a non-success status code
 /// - The response body cannot be read (for error reporting)
-async fn send_request(batch: &[LogEvent], config: &BetterStackConfig) -> Result<()> {
+async fn send_request(
+    batch: &[LogEvent],
+    logs_config: &LogsConfig,
+    http_client: &Client,
+) -> Result<()> {
     // Serialize the batch and set content type based on the feature flag
+    // Note: logs-json takes precedence if both are somehow enabled
+    #[cfg(all(feature = "logs-json", not(feature = "logs-messagepack")))]
     let (body, content_type) = {
-        #[cfg(feature = "json")]
-        {
-            let body = serde_json::to_vec(&batch)?;
-            (body, "application/json")
-        }
-
-        #[cfg(feature = "message_pack")]
-        {
-            let body = rmp_serde::to_vec_named(&batch)?;
-            (body, "application/msgpack")
-        }
+        let body = serde_json::to_vec(&batch)?;
+        (body, "application/json")
     };
 
-    let response = HTTP_CLIENT
-        .post(config.ingestion_url())
-        .bearer_auth(&config.source_token)
+    #[cfg(feature = "logs-messagepack")]
+    let (body, content_type) = {
+        let body = rmp_serde::to_vec_named(&batch)?;
+        (body, "application/msgpack")
+    };
+
+    let response = http_client
+        .post(&logs_config.ingestion_url)
+        .bearer_auth(&logs_config.source_token)
         .header("Content-Type", content_type)
         .body(body)
         .send()

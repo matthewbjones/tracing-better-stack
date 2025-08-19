@@ -46,21 +46,21 @@ impl From<reqwest::Error> for BetterStackError {
     }
 }
 
-#[cfg(feature = "json")]
+#[cfg(feature = "logs-json")]
 impl From<serde_json::Error> for BetterStackError {
     fn from(error: serde_json::Error) -> Self {
         Self::SerializationError(error.to_string())
     }
 }
 
-#[cfg(feature = "message_pack")]
+#[cfg(feature = "logs-messagepack")]
 impl From<rmp_serde::encode::Error> for BetterStackError {
     fn from(error: rmp_serde::encode::Error) -> Self {
         Self::SerializationError(error.to_string())
     }
 }
 
-#[cfg(feature = "message_pack")]
+#[cfg(feature = "logs-messagepack")]
 impl From<rmp_serde::decode::Error> for BetterStackError {
     fn from(error: rmp_serde::decode::Error) -> Self {
         Self::SerializationError(error.to_string())

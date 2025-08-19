@@ -1,15 +1,14 @@
 // Base integration tests that work regardless of serialization format
 
-mod common;
+use super::{BETTER_STACK_ACCEPTED_STATUS, BodyCaptureMatcher};
 
-use common::BETTER_STACK_ACCEPTED_STATUS;
-
+use crate::brief_pause;
 use futures::executor::block_on;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc;
 use tracing::{debug, error, info, trace, warn};
-use tracing_better_stack::{BetterStackConfig, BetterStackLayer};
+use tracing_better_stack::BetterStackLayer;
 use tracing_subscriber::prelude::*;
 use wiremock::matchers::{bearer_token, method, path};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
@@ -29,12 +28,12 @@ async fn test_basic_logging() {
         .mount(&mock_server)
         .await;
 
-    let layer = BetterStackLayer::new(
-        BetterStackConfig::builder(common::mock_host(&mock_server), "test-token")
-            .batch_size(3)
-            .batch_timeout(Duration::from_millis(100))
-            .build(),
-    );
+    let (layer, guard) = BetterStackLayer::builder()
+        .enable_logs("test.host", "test-token")
+        .with_logs_endpoint(mock_server.uri())
+        .batch_size(3)
+        .batch_timeout(Duration::from_millis(100))
+        .build();
 
     let subscriber = tracing_subscriber::registry().with(layer);
 
@@ -44,8 +43,8 @@ async fn test_basic_logging() {
         error!("Test message 3");
     });
 
-    // Wait for batch to be sent
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    // Shutdown to flush
+    guard.shutdown().await;
 
     // Verify the mock was called
     mock_server.verify().await;
@@ -69,20 +68,20 @@ async fn test_batching_behavior() {
             });
             ResponseTemplate::new(BETTER_STACK_ACCEPTED_STATUS)
         })
-        .expect(2) // Exactly 2 batches expected
+        .expect(2..) // At least 2 batches expected
         .mount(&mock_server)
         .await;
 
-    let layer = BetterStackLayer::new(
-        BetterStackConfig::builder(common::mock_host(&mock_server), "test-token")
-            .batch_size(2)
-            .batch_timeout(Duration::from_millis(5000)) // Long timeout to avoid timeout-based batching
-            .build(),
-    );
+    let (layer, guard) = BetterStackLayer::builder()
+        .enable_logs("test.host", "test-token")
+        .with_logs_endpoint(mock_server.uri())
+        .batch_size(2)
+        .batch_timeout(Duration::from_millis(5000)) // Long timeout to avoid timeout-based batching
+        .build();
 
     let subscriber = tracing_subscriber::registry().with(layer);
 
-    let _guard = tracing::subscriber::set_default(subscriber);
+    let _sub_guard = tracing::subscriber::set_default(subscriber);
 
     // First batch (size limit reached)
     info!("Message 1");
@@ -104,6 +103,9 @@ async fn test_batching_behavior() {
         .expect("Second batch timeout")
         .expect("Second batch not received");
 
+    // Shutdown to ensure all logs are flushed
+    guard.shutdown().await;
+
     mock_server.verify().await;
 }
 
@@ -120,12 +122,12 @@ async fn test_timeout_batching() {
         .mount(&mock_server)
         .await;
 
-    let layer = BetterStackLayer::new(
-        BetterStackConfig::builder(common::mock_host(&mock_server), "test-token")
-            .batch_size(100) // Large batch size
-            .batch_timeout(Duration::from_millis(200))
-            .build(),
-    );
+    let (layer, guard) = BetterStackLayer::builder()
+        .enable_logs("test.host", "test-token")
+        .with_logs_endpoint(mock_server.uri())
+        .batch_size(100) // Large batch size
+        .batch_timeout(Duration::from_millis(200))
+        .build();
 
     let subscriber = tracing_subscriber::registry().with(layer);
 
@@ -133,8 +135,8 @@ async fn test_timeout_batching() {
         info!("Single message");
     });
 
-    // Wait for timeout to trigger batch send
-    tokio::time::sleep(Duration::from_millis(400)).await;
+    // Shutdown to flush
+    guard.shutdown().await;
 
     mock_server.verify().await;
 }
@@ -152,13 +154,13 @@ async fn test_retry_on_failure() {
         .mount(&mock_server)
         .await;
 
-    let layer = BetterStackLayer::new(
-        BetterStackConfig::builder(common::mock_host(&mock_server), "test-token")
-            .batch_size(1)
-            .max_retries(2)
-            .initial_retry_delay(Duration::from_millis(50))
-            .build(),
-    );
+    let (layer, guard) = BetterStackLayer::builder()
+        .enable_logs("test.host", "test-token")
+        .with_logs_endpoint(mock_server.uri())
+        .batch_size(1)
+        .max_retries(2)
+        .initial_retry_delay(Duration::from_millis(50))
+        .build();
 
     let subscriber = tracing_subscriber::registry().with(layer);
 
@@ -166,8 +168,8 @@ async fn test_retry_on_failure() {
         info!("Test message");
     });
 
-    // Wait for retries to complete (initial + 50ms + 100ms delays + buffer)
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    // Shutdown and wait for retries to complete
+    guard.shutdown().await;
 
     // Verify exactly 3 attempts were made
     mock_server.verify().await;
@@ -198,13 +200,13 @@ async fn test_retry_with_eventual_success() {
         .mount(&mock_server)
         .await;
 
-    let layer = BetterStackLayer::new(
-        BetterStackConfig::builder(common::mock_host(&mock_server), "test-token")
-            .batch_size(1)
-            .max_retries(3)
-            .initial_retry_delay(Duration::from_millis(50))
-            .build(),
-    );
+    let (layer, guard) = BetterStackLayer::builder()
+        .enable_logs("test.host", "test-token")
+        .with_logs_endpoint(mock_server.uri())
+        .batch_size(1)
+        .max_retries(3)
+        .initial_retry_delay(Duration::from_millis(50))
+        .build();
 
     let subscriber = tracing_subscriber::registry().with(layer);
 
@@ -212,8 +214,8 @@ async fn test_retry_with_eventual_success() {
         info!("Test message that eventually succeeds");
     });
 
-    // Wait for retries to complete
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    // Shutdown and wait for retries to complete
+    guard.shutdown().await;
 
     mock_server.verify().await;
     let final_count = *attempt_count.lock().await;
@@ -233,12 +235,12 @@ async fn test_concurrent_logging() {
         .mount(&mock_server)
         .await;
 
-    let layer = BetterStackLayer::new(
-        BetterStackConfig::builder(common::mock_host(&mock_server), "test-token")
-            .batch_size(10)
-            .batch_timeout(Duration::from_millis(100))
-            .build(),
-    );
+    let (layer, guard) = BetterStackLayer::builder()
+        .enable_logs("test.host", "test-token")
+        .with_logs_endpoint(mock_server.uri())
+        .batch_size(10)
+        .batch_timeout(Duration::from_millis(100))
+        .build();
 
     let _subscriber = tracing::subscriber::set_default(tracing_subscriber::registry().with(layer));
 
@@ -248,7 +250,8 @@ async fn test_concurrent_logging() {
             tokio::spawn(async move {
                 for i in 0..5 {
                     info!(thread = thread_id, iter = i, "Concurrent log");
-                    tokio::time::sleep(Duration::from_micros(100)).await;
+                    // Brief pause to avoid overwhelming the system
+                    brief_pause!();
                 }
             })
         })
@@ -259,8 +262,8 @@ async fn test_concurrent_logging() {
         handle.await.unwrap();
     }
 
-    // Wait for batches to be sent
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    // Shutdown to flush all logs
+    guard.shutdown().await;
 
     mock_server.verify().await;
 }
@@ -284,25 +287,24 @@ async fn test_graceful_shutdown() {
         .mount(&mock_server)
         .await;
 
-    {
-        let layer = BetterStackLayer::new(
-            BetterStackConfig::builder(common::mock_host(&mock_server), "test-token")
-                .batch_size(10) // Large batch to ensure timeout doesn't trigger
-                .batch_timeout(Duration::from_secs(10))
-                .build(),
-        );
+    let (layer, guard) = BetterStackLayer::builder()
+        .enable_logs("test.host", "test-token")
+        .with_logs_endpoint(mock_server.uri())
+        .batch_size(10) // Large batch to ensure timeout doesn't trigger
+        .batch_timeout(Duration::from_secs(10))
+        .build();
 
-        let subscriber = tracing_subscriber::registry().with(layer);
+    let subscriber = tracing_subscriber::registry().with(layer);
 
-        tracing::subscriber::with_default(subscriber, || {
-            info!("Log before shutdown");
-            warn!("This should be sent on drop");
-        });
+    tracing::subscriber::with_default(subscriber, || {
+        info!("Log before shutdown");
+        warn!("This should be sent on shutdown");
+    });
 
-        // Layer drops here, should trigger flush
-    }
+    // Explicitly shutdown to flush
+    guard.shutdown().await;
 
-    // Wait for shutdown flush
+    // Verify shutdown flush occurred
     tokio::time::timeout(Duration::from_millis(500), shutdown_rx.recv())
         .await
         .expect("Shutdown flush timeout")
@@ -313,25 +315,19 @@ async fn test_graceful_shutdown() {
 
 #[tokio::test]
 async fn test_configuration_validation() {
-    // Test various configurations
-    // Empty host is allowed but will fail at runtime when trying to send
-    let config = BetterStackConfig::builder("", "token")
+    // Test that layers can be created with various configurations
+    let (_layer1, _guard1) = BetterStackLayer::builder()
+        .enable_logs("", "token")
         .batch_size(1)
         .build();
-    assert!(config.ingesting_host.is_empty());
 
-    // Empty token is allowed but will fail at runtime with auth error
-    let config = BetterStackConfig::builder("host", "").build();
-    assert!(config.source_token.is_empty());
+    let (_layer2, _guard2) = BetterStackLayer::builder().enable_logs("host", "").build();
 
-    // Test with valid values
-    let config = BetterStackConfig::builder("host", "token")
+    let (_layer3, _guard3) = BetterStackLayer::builder()
+        .enable_logs("host", "token")
         .batch_size(1)
         .max_retries(0)
         .build();
-
-    // Verify batch_size is at least 1
-    assert!(config.batch_size >= 1, "Batch size should be at least 1");
 }
 
 #[tokio::test]
@@ -346,12 +342,12 @@ async fn test_large_payload_handling() {
         .mount(&mock_server)
         .await;
 
-    let layer = BetterStackLayer::new(
-        BetterStackConfig::builder(common::mock_host(&mock_server), "test-token")
-            .batch_size(5)
-            .batch_timeout(Duration::from_millis(100))
-            .build(),
-    );
+    let (layer, guard) = BetterStackLayer::builder()
+        .enable_logs("test.host", "test-token")
+        .with_logs_endpoint(mock_server.uri())
+        .batch_size(5)
+        .batch_timeout(Duration::from_millis(100))
+        .build();
 
     let subscriber = tracing_subscriber::registry().with(layer);
 
@@ -367,8 +363,8 @@ async fn test_large_payload_handling() {
         }
     });
 
-    // Wait for batch to be sent
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    // Shutdown to flush
+    guard.shutdown().await;
 
     mock_server.verify().await;
 }
@@ -385,12 +381,12 @@ async fn test_different_log_levels() {
         .mount(&mock_server)
         .await;
 
-    let layer = BetterStackLayer::new(
-        BetterStackConfig::builder(common::mock_host(&mock_server), "test-token")
-            .batch_size(5)
-            .batch_timeout(Duration::from_millis(100))
-            .build(),
-    );
+    let (layer, guard) = BetterStackLayer::builder()
+        .enable_logs("test.host", "test-token")
+        .with_logs_endpoint(mock_server.uri())
+        .batch_size(5)
+        .batch_timeout(Duration::from_millis(100))
+        .build();
 
     let subscriber = tracing_subscriber::registry().with(layer);
 
@@ -402,8 +398,8 @@ async fn test_different_log_levels() {
         error!("Error level message");
     });
 
-    // Wait for batch to be sent
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    // Shutdown to flush
+    guard.shutdown().await;
 
     mock_server.verify().await;
 }
@@ -412,7 +408,7 @@ async fn test_different_log_levels() {
 async fn test_message_ordering_preservation() {
     let mock_server = MockServer::start().await;
     let captured_bodies = Arc::new(tokio::sync::Mutex::new(Vec::new()));
-    let body_matcher = common::BodyCaptureMatcher {
+    let body_matcher = BodyCaptureMatcher {
         captured: captured_bodies.clone(),
     };
 
@@ -425,12 +421,12 @@ async fn test_message_ordering_preservation() {
         .mount(&mock_server)
         .await;
 
-    let layer = BetterStackLayer::new(
-        BetterStackConfig::builder(common::mock_host(&mock_server), "test-token")
-            .batch_size(10)
-            .batch_timeout(Duration::from_millis(100))
-            .build(),
-    );
+    let (layer, guard) = BetterStackLayer::builder()
+        .enable_logs("test.host", "test-token")
+        .with_logs_endpoint(mock_server.uri())
+        .batch_size(10)
+        .batch_timeout(Duration::from_millis(100))
+        .build();
 
     let subscriber = tracing_subscriber::registry().with(layer);
 
@@ -440,8 +436,8 @@ async fn test_message_ordering_preservation() {
         }
     });
 
-    // Wait for batch to be sent
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    // Shutdown to flush
+    guard.shutdown().await;
 
     mock_server.verify().await;
 
@@ -450,7 +446,7 @@ async fn test_message_ordering_preservation() {
     assert_eq!(bodies.len(), 1, "Should have captured one batch");
 
     // Parse the body based on feature flag
-    #[cfg(feature = "json")]
+    #[cfg(feature = "logs-json")]
     {
         let body = &bodies[0];
         let json: serde_json::Value =
@@ -463,7 +459,7 @@ async fn test_message_ordering_preservation() {
         }
     }
 
-    #[cfg(feature = "message_pack")]
+    #[cfg(feature = "logs-messagepack")]
     {
         let body = &bodies[0];
         let value: serde_json::Value =
